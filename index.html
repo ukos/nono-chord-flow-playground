@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <!--
-  CHORD FLOW: Feel the Progression — v0.3 素材組み込み版（ラボモード先行）
+  CHORD FLOW: Feel the Progression — v0.4 全12進行収録版（ラボモード先行）
   PREMISE: タイトル全体の制作。形: 安定→展開→緊張→安定の気持ちよさを、
   機能色とフロー図の光の移動と和音ループで体感する学習アプリ。
   - 単一HTML・依存ゼロ / Web Audio API で和音再生
@@ -138,7 +138,7 @@
 <div id="labScreen" class="hidden">
   <img class="lab-banner" src="chord-flow-lab-banner.jpg" alt="">
   <header class="lab-head">
-    <h1>CHORD FLOW <span class="note">ラボモード v0.3</span></h1>
+    <h1>CHORD FLOW <span class="note">ラボモード v0.4</span></h1>
     <button id="btnBackTitle" class="prog-btn" type="button">タイトルへ</button>
   </header>
   <div id="labStatus"></div>
@@ -204,8 +204,9 @@
 "use strict";
 /* =========================================================
    進行カートリッジ (1進行 = 1 JSON カートリッジ)
-   仮収録・解説未決: 骨格メモ記載の定番進行のみ。
-   symbols は defaultKey = C 基準。移調はコード側で計算し度数表示は不変。
+   収録12進行は 2026-12-18 にユーザーが確定した導入・基礎編の全集。
+   解説テキストは未決。symbols は defaultKey = C 基準。
+   移調はコード側で計算し度数表示は不変。
    ========================================================= */
 const CARTRIDGES = [
   {
@@ -238,7 +239,7 @@ const CARTRIDGES = [
   },
   {
     "progressionId": "prog_komuro",
-    "name": "小室進行",
+    "name": "小室哲哉進行",
     "level": "beginner",
     "defaultKey": "C",
     "chords": [
@@ -274,6 +275,97 @@ const CARTRIDGES = [
       { "degree": "IIm7", "symbol": "Dm7", "func": "SD" },
       { "degree": "V7", "symbol": "G7", "func": "D" },
       { "degree": "I", "symbol": "C", "func": "T" }
+    ]
+  },
+  {
+    "progressionId": "prog_poppunk",
+    "name": "ポップパンク進行",
+    "level": "beginner",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "I", "symbol": "C", "func": "T" },
+      { "degree": "V", "symbol": "G", "func": "D" },
+      { "degree": "VIm", "symbol": "Am", "func": "T" },
+      { "degree": "IV", "symbol": "F", "func": "SD" }
+    ]
+  },
+  {
+    "progressionId": "prog_50s",
+    "name": "50s進行",
+    "level": "beginner",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "I", "symbol": "C", "func": "T" },
+      { "degree": "VIm", "symbol": "Am", "func": "T" },
+      { "degree": "IV", "symbol": "F", "func": "SD" },
+      { "degree": "V", "symbol": "G", "func": "D" }
+    ]
+  },
+  {
+    "progressionId": "prog_1625",
+    "name": "1625進行",
+    "level": "beginner",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "I", "symbol": "C", "func": "T" },
+      { "degree": "VIm", "symbol": "Am", "func": "T" },
+      { "degree": "IIm", "symbol": "Dm", "func": "SD" },
+      { "degree": "V", "symbol": "G", "func": "D" }
+    ]
+  },
+  {
+    /* アンダルシア進行: 短調の下行型 VIm - V - IV - III7。
+       III7 は平行短調 (Am) の V にあたり、短調側のドミナントとして
+       先頭へ戻す力が強いため func は D とした。 */
+    "progressionId": "prog_andalusia",
+    "name": "アンダルシア進行",
+    "level": "intermediate",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "VIm", "symbol": "Am", "func": "T" },
+      { "degree": "V", "symbol": "G", "func": "D" },
+      { "degree": "IV", "symbol": "F", "func": "SD" },
+      { "degree": "III7", "symbol": "E7", "func": "D" }
+    ]
+  },
+  {
+    /* セカンダリードミナント進行: III7 は VIm への副ドミナント
+       (V7/VIm) のため func は D。 */
+    "progressionId": "prog_secdom",
+    "name": "セカンダリードミナント進行",
+    "level": "intermediate",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "I", "symbol": "C", "func": "T" },
+      { "degree": "III7", "symbol": "E7", "func": "D" },
+      { "degree": "VIm", "symbol": "Am", "func": "T" },
+      { "degree": "IV", "symbol": "F", "func": "SD" }
+    ]
+  },
+  {
+    /* クリシェ進行: I - IM7 - I7 - IV。
+       根音は I のまま、内声が半音ずつ下がるラインクリシェ。
+       I7 は IV への副ドミナント (V7/IV) のため func は D。 */
+    "progressionId": "prog_cliche",
+    "name": "クリシェ進行",
+    "level": "intermediate",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "I", "symbol": "C", "func": "T" },
+      { "degree": "IM7", "symbol": "CM7", "func": "T" },
+      { "degree": "I7", "symbol": "C7", "func": "D" },
+      { "degree": "IV", "symbol": "F", "func": "SD" }
+    ]
+  },
+  {
+    "progressionId": "prog_minor251",
+    "name": "マイナー251進行",
+    "level": "intermediate",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "IIm7", "symbol": "Dm7", "func": "SD" },
+      { "degree": "V7", "symbol": "G7", "func": "D" },
+      { "degree": "VIm", "symbol": "Am", "func": "T" }
     ]
   }
 ];
@@ -446,6 +538,7 @@ function renderProgList(){
     const thumb = document.createElement("img");
     thumb.src = "chord-flow-pack-" + c.progressionId + ".jpg";
     thumb.alt = "";
+    thumb.onerror = () => { thumb.style.display = "none"; }; /* サムネイル未納品の進行は文字のみ表示にする */
     b.appendChild(thumb);
     const label = document.createElement("span");
     label.textContent = c.name;
