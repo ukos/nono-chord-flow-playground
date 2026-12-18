@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CHORD FLOW: Feel the Progression</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+<!--
+  CHORD FLOW: Feel the Progression — v0.3 素材組み込み版（ラボモード先行）
+  PREMISE: タイトル全体の制作。形: 安定→展開→緊張→安定の気持ちよさを、
+  機能色とフロー図の光の移動と和音ループで体感する学習アプリ。
+  - 単一HTML・依存ゼロ / Web Audio API で和音再生
+  - AudioContext は click ハンドラ内でのみ生成・resume する (pointerdown では生成しない)
+  - ロゴは 2026-12-18 採用済み (chord-flow-logo.jpg)、アイコンはロゴから生成
+  - 収録進行は仮収録・解説テキスト未決 (骨格メモ記載分のみ)
+  - 音色切り替え / リズムパターン切り替えは未決のため未実装 (ピアノ風1種のみ)
+  - クイズモードは未実装 (プレースホルダのみ)
+-->
+<style>
+  :root{
+    --func-t:#2e9e6b;  --func-t-bg:#d9f2e6;  --func-t-glow:#34d399;
+    --func-sd:#e08a00; --func-sd-bg:#fdeecb; --func-sd-glow:#fbbf24;
+    --func-d:#d6336c;  --func-d-bg:#fbdce8;  --func-d-glow:#f472b6;
+    --ink:#1d2430; --muted:#5b6472; --line:#d7dce4; --bg:#f6f7f9; --card:#fff;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);}
+  button{font-family:inherit;cursor:pointer;}
+  .hidden{display:none !important;}
+
+  /* ===== タイトル画面 (標準 v1.1) ===== */
+  #titleScreen{
+    min-height:100dvh;
+    padding:calc(env(safe-area-inset-top) + 20px) 20px 20px 20px; /* safe-area+20px / 左右20px */
+    display:flex;flex-direction:column;align-items:center;
+  }
+  .logo{
+    margin:24px 0 20px 0; /* ロゴとボタン群の間 20px */
+    text-align:center;
+  }
+  .logo img{width:min(78vw,340px);height:auto;display:block;border-radius:16px;}
+  .title-buttons{display:flex;flex-direction:column;gap:12px;width:100%;max-width:340px;margin-top:0;}
+  .title-btn{
+    height:56px; /* ボタン高 56px */
+    font-size:17px;font-weight:700;text-align:center; /* タイトルメニューは中央揃え */
+    border:1.5px solid var(--ink);border-radius:12px;background:var(--card);color:var(--ink);
+  }
+  .title-btn.primary{background:var(--ink);color:#fff;}
+  #titleStatus{margin-top:16px;font-size:13px;color:var(--muted);min-height:1.4em;text-align:center;}
+
+  /* ===== ラボ画面 ===== */
+  #labScreen{max-width:760px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 32px;}
+  header.lab-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
+  header.lab-head h1{font-size:19px;margin:6px 0;}
+  #labStatus{font-size:13px;color:var(--muted);min-height:1.4em;margin:2px 0 10px;}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px;}
+  section h2{font-size:14px;margin:0 0 10px;color:var(--muted);letter-spacing:.06em;}
+  .note{font-size:12px;color:var(--muted);}
+
+  /* 機能色の凡例 (常時表示) */
+  .legend{display:flex;gap:8px;flex-wrap:wrap;}
+  .legend .chip{border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;border:1.5px solid;}
+  .chip.t {color:var(--func-t); border-color:var(--func-t); background:var(--func-t-bg);}
+  .chip.sd{color:var(--func-sd);border-color:var(--func-sd);background:var(--func-sd-bg);}
+  .chip.d {color:var(--func-d); border-color:var(--func-d); background:var(--func-d-bg);}
+
+  /* 進行選択 */
+  .prog-list{display:flex;gap:8px;flex-wrap:wrap;}
+  .prog-btn{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:700;text-align:left;flex:1 1 140px;max-width:220px;}
+  .prog-btn.selected{border-color:var(--ink);background:#eef1f6;}
+  .prog-btn img{width:100%;height:auto;display:block;border-radius:8px;margin-bottom:6px;}
+  .lab-banner{width:100%;height:auto;display:block;border-radius:14px;margin-bottom:14px;}
+
+  /* フロー図 */
+  #flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;row-gap:10px;}
+  .node{
+    min-width:70px;flex:1 1 70px;max-width:120px;
+    border-radius:12px;padding:10px 6px;text-align:center;border:2.5px solid;
+    transition:box-shadow .12s, transform .12s, background .12s;
+  }
+  .node .sym{font-size:19px;font-weight:800;display:block;}
+  .node .deg{font-size:12px;color:var(--muted);display:block;margin-top:2px;}
+  .node .fn {font-size:11px;font-weight:700;display:block;margin-top:2px;}
+  .node.t {border-color:var(--func-t); background:var(--func-t-bg);}
+  .node.sd{border-color:var(--func-sd);background:var(--func-sd-bg);}
+  .node.d {border-color:var(--func-d); background:var(--func-d-bg);}
+  .node.t.active {box-shadow:0 0 0 4px var(--func-t-glow), 0 0 22px var(--func-t-glow); transform:scale(1.07);background:#fff;}
+  .node.sd.active{box-shadow:0 0 0 4px var(--func-sd-glow),0 0 22px var(--func-sd-glow);transform:scale(1.07);background:#fff;}
+  .node.d.active {box-shadow:0 0 0 4px var(--func-d-glow), 0 0 22px var(--func-d-glow); transform:scale(1.07);background:#fff;}
+  .arrow{display:flex;align-items:center;justify-content:center;width:22px;font-size:16px;color:var(--muted);flex:0 0 22px;}
+  .arrow.loop{color:var(--ink);font-weight:800;}
+
+  /* コードブロック */
+  .blocks{display:flex;gap:8px;flex-wrap:wrap;}
+  .block{border-radius:10px;padding:12px 10px;min-width:64px;font-size:16px;font-weight:800;border:2.5px solid;background:#fff;}
+  .block.t {border-color:var(--func-t); background:var(--func-t-bg);}
+  .block.sd{border-color:var(--func-sd);background:var(--func-sd-bg);}
+  .block.d {border-color:var(--func-d); background:var(--func-d-bg);}
+  .block.playing{outline:3px solid var(--ink);}
+
+  /* コントロール */
+  .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  .ctl-btn{height:48px;padding:0 20px;font-size:16px;font-weight:800;border-radius:10px;border:1.5px solid var(--ink);background:var(--ink);color:#fff;}
+  .ctl-btn.sub{background:#fff;color:var(--ink);}
+  .ctl label{font-size:13px;font-weight:700;color:var(--muted);display:block;margin-bottom:4px;}
+  .ctl select{font-size:16px;padding:8px;border-radius:8px;border:1.5px solid var(--line);background:#fff;}
+  .ctl input[type=range]{width:150px;}
+  .bpm-val{font-size:14px;font-weight:700;}
+
+  /* 簡易鍵盤 */
+  .piano{position:relative;height:150px;user-select:none;}
+  .white-keys{display:flex;height:100%;}
+  .wkey{flex:1;background:#fff;border:1px solid #b9c0cb;border-radius:0 0 6px 6px;position:relative;}
+  .wkey:active,.wkey.hit{background:#dbe7ff;}
+  .wkey .wlabel{position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:11px;color:var(--muted);}
+  .bkey{position:absolute;top:0;height:58%;background:#22262e;border-radius:0 0 5px 5px;z-index:2;border:1px solid #000;}
+  .bkey:active,.bkey.hit{background:#4a5160;}
+</style>
+</head>
+<body>
+
+<!-- ================= タイトル画面 ================= -->
+<div id="titleScreen">
+  <div class="logo">
+    <img src="chord-flow-logo.jpg" alt="CHORD FLOW: Feel the Progression">
+  </div>
+  <div class="title-buttons">
+    <button id="btnStart" class="title-btn primary" type="button">はじめから</button>
+    <button id="btnContinue" class="title-btn hidden" type="button">つづきから</button>
+  </div>
+  <div id="titleStatus"></div>
+</div>
+
+<!-- ================= ラボ画面 ================= -->
+<div id="labScreen" class="hidden">
+  <img class="lab-banner" src="chord-flow-lab-banner.jpg" alt="">
+  <header class="lab-head">
+    <h1>CHORD FLOW <span class="note">ラボモード v0.3</span></h1>
+    <button id="btnBackTitle" class="prog-btn" type="button">タイトルへ</button>
+  </header>
+  <div id="labStatus"></div>
+
+  <section>
+    <h2>コードの機能（色分け・常時表示）</h2>
+    <div class="legend">
+      <span class="chip t">T トニック（安定）</span>
+      <span class="chip sd">SD サブドミナント（展開）</span>
+      <span class="chip d">D ドミナント（緊張）</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>進行を選ぶ（仮収録・解説は未決）</h2>
+    <div id="progList" class="prog-list"></div>
+    <p class="note">収録リストと解説テキストは未決事項のため、骨格メモ記載分を仮収録しています。</p>
+  </section>
+
+  <section>
+    <h2>フロー図</h2>
+    <div id="flow"></div>
+  </section>
+
+  <section>
+    <h2>再生</h2>
+    <div class="controls">
+      <button id="btnPlay" class="ctl-btn" type="button">▶ ループ再生</button>
+      <div class="ctl">
+        <label for="bpmRange">テンポ BPM <span id="bpmVal" class="bpm-val">92</span></label>
+        <input id="bpmRange" type="range" min="60" max="140" step="1" value="92">
+      </div>
+      <div class="ctl">
+        <label for="keySelect">キー（移調）</label>
+        <select id="keySelect">
+          <option value="C" selected>C</option>
+          <option value="G">G</option>
+          <option value="D">D</option>
+          <option value="A">A</option>
+          <option value="E">E</option>
+          <option value="F">F</option>
+          <option value="Bb">B♭</option>
+          <option value="Eb">E♭</option>
+        </select>
+      </div>
+      <button id="btnQuiz" class="ctl-btn sub" type="button">クイズモード</button>
+    </div>
+    <p class="note">音色はピアノ風1種のみです（音色・リズムの切り替えは未決のため未実装）。</p>
+  </section>
+
+  <section>
+    <h2>コードブロック（タップで単発再生）</h2>
+    <div id="blocks" class="blocks"></div>
+  </section>
+
+  <section>
+    <h2>簡易鍵盤（タップで単音再生）</h2>
+    <div id="piano" class="piano"><div class="white-keys" id="whiteKeys"></div></div>
+  </section>
+</div>
+
+<script>
+"use strict";
+/* =========================================================
+   進行カートリッジ (1進行 = 1 JSON カートリッジ)
+   仮収録・解説未決: 骨格メモ記載の定番進行のみ。
+   symbols は defaultKey = C 基準。移調はコード側で計算し度数表示は不変。
+   ========================================================= */
+const CARTRIDGES = [
+  {
+    "progressionId": "prog_oudou",
+    "name": "王道進行",
+    "level": "beginner",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "IV", "symbol": "F", "func": "SD" },
+      { "degree": "V", "symbol": "G", "func": "D" },
+      { "degree": "IIIm", "symbol": "Em", "func": "T" },
+      { "degree": "VIm", "symbol": "Am", "func": "T" }
+    ]
+  },
+  {
+    "progressionId": "prog_canon",
+    "name": "カノン進行",
+    "level": "beginner",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "I", "symbol": "C", "func": "T" },
+      { "degree": "V", "symbol": "G", "func": "D" },
+      { "degree": "VIm", "symbol": "Am", "func": "T" },
+      { "degree": "IIIm", "symbol": "Em", "func": "T" },
+      { "degree": "IV", "symbol": "F", "func": "SD" },
+      { "degree": "I", "symbol": "C", "func": "T" },
+      { "degree": "IV", "symbol": "F", "func": "SD" },
+      { "degree": "V", "symbol": "G", "func": "D" }
+    ]
+  },
+  {
+    "progressionId": "prog_komuro",
+    "name": "小室進行",
+    "level": "beginner",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "VIm", "symbol": "Am", "func": "T" },
+      { "degree": "IV", "symbol": "F", "func": "SD" },
+      { "degree": "I", "symbol": "C", "func": "T" },
+      { "degree": "V", "symbol": "G", "func": "D" }
+    ]
+  },
+  {
+    /* 丸サ進行: 一般的な定義 FMaj7 -> E7 -> Am7 -> C7 を採用。
+       度数は IVM7 - III7 - VIm7 - I7 (C基準)。
+       E7 は VIm へのセカンダリードミナント (V7/VIm)、C7 は IV への
+       セカンダリードミナント (V7/IV) として機能するため func は共に D とした。
+       表記には諸説があるため、確定解説は未決事項として扱う。 */
+    "progressionId": "prog_marusa",
+    "name": "丸サ進行",
+    "level": "intermediate",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "IVM7", "symbol": "FM7", "func": "SD" },
+      { "degree": "III7", "symbol": "E7", "func": "D" },
+      { "degree": "VIm7", "symbol": "Am7", "func": "T" },
+      { "degree": "I7", "symbol": "C7", "func": "D" }
+    ]
+  },
+  {
+    "progressionId": "prog_251",
+    "name": "ツーファイブワン",
+    "level": "beginner",
+    "defaultKey": "C",
+    "chords": [
+      { "degree": "IIm7", "symbol": "Dm7", "func": "SD" },
+      { "degree": "V7", "symbol": "G7", "func": "D" },
+      { "degree": "I", "symbol": "C", "func": "T" }
+    ]
+  }
+];
+
+/* ================= 移調ロジック ================= */
+const NOTE_PC = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 };
+const SHARP_NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const FLAT_NAMES  = ["C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"];
+const FLAT_KEYS = ["F","Bb","Eb"];
+
+/* コード記号を {rootPc, suffix} に分解する */
+function parseSymbol(symbol){
+  const m = /^([A-G])([#b]?)(.*)$/.exec(symbol);
+  if(!m) return null;
+  let pc = NOTE_PC[m[1]];
+  if(m[2] === "#") pc = (pc + 1) % 12;
+  if(m[2] === "b") pc = (pc + 11) % 12;
+  return { rootPc: pc, suffix: m[3] || "" };
+}
+
+/* fromKey -> toKey へ記号を移調する (度数・サフィックスは不変) */
+function transposeSymbol(symbol, fromKey, toKey){
+  const fromPc = NOTE_PC[fromKey.replace("b","") ] + (fromKey.includes("b") ? 11 : 0);
+  const toBase = NOTE_PC[toKey.replace("b","")];
+  const toPc = (toBase + (toKey.includes("b") ? 11 : 0)) % 12;
+  const interval = (toPc - (fromPc % 12) + 12) % 12;
+  const p = parseSymbol(symbol);
+  if(!p) return symbol;
+  const names = FLAT_KEYS.includes(toKey) ? FLAT_NAMES : SHARP_NAMES;
+  return names[(p.rootPc + interval) % 12] + p.suffix;
+}
+
+/* 現在キーでの表示用コード列を返す */
+function transposedChords(cart, key){
+  return cart.chords.map(c => ({
+    degree: c.degree,
+    func: c.func,
+    symbol: transposeSymbol(c.symbol, cart.defaultKey, key)
+  }));
+}
+
+/* コードの構成音 (半音インターバル) をサフィックスから決める */
+function chordIntervals(suffix){
+  if(/^m(?!aj)/.test(suffix)) return suffix.includes("7") ? [0,3,7,10] : [0,3,7];
+  if(/^(M7|maj7)/.test(suffix)) return [0,4,7,11];
+  if(/^7/.test(suffix)) return [0,4,7,10];
+  if(/^dim/.test(suffix)) return [0,3,6];
+  return [0,4,7];
+}
+function rootMidi(symbol){
+  const p = parseSymbol(symbol);
+  let midi = 60 + p.rootPc;
+  if(p.rootPc > 7) midi -= 12; /* A/B 系は下のオクターブに寄せて音域を揃える */
+  return midi;
+}
+function midiToFreq(m){ return 440 * Math.pow(2, (m - 69) / 12); }
+
+/* ================= 状態 ================= */
+const SAVE_KEY = "chordflow_save_v1";
+let state = { progressionId: "prog_oudou", bpm: 92, key: "C" };
+let currentIndex = -1;      /* 再生中のコード位置。フロー図ハイライトと共有する */
+let isPlaying = false;
+
+function loadSave(){
+  try{
+    const raw = localStorage.getItem(SAVE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  }catch(e){ return null; }
+}
+function persist(){
+  try{ localStorage.setItem(SAVE_KEY, JSON.stringify(state)); }catch(e){}
+}
+function currentCart(){
+  return CARTRIDGES.find(c => c.progressionId === state.progressionId) || CARTRIDGES[0];
+}
+
+/* ================= Web Audio =================
+   AudioContext は click ハンドラ内でのみ生成・resume する。
+   pointerdown / keydown / 読み込み時には生成しない。 */
+let audioCtx = null;
+function ensureAudio(){
+  if(!audioCtx){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(AC) audioCtx = new AC();
+  }
+  if(audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+/* ピアノ風: triangle + sine の重ね、指数減衰エンベロープ */
+function playTone(freq, when, dur, gainPeak){
+  const osc1 = audioCtx.createOscillator(); osc1.type = "triangle"; osc1.frequency.value = freq;
+  const osc2 = audioCtx.createOscillator(); osc2.type = "sine";     osc2.frequency.value = freq;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(gainPeak, when + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+  const g2 = audioCtx.createGain(); g2.gain.value = 0.45;
+  osc1.connect(g); osc2.connect(g2); g2.connect(g);
+  g.connect(audioCtx.destination);
+  osc1.start(when); osc2.start(when);
+  osc1.stop(when + dur + 0.05); osc2.stop(when + dur + 0.05);
+}
+function scheduleChord(symbol, when, dur){
+  const p = parseSymbol(symbol);
+  if(!p) return;
+  const root = rootMidi(symbol);
+  chordIntervals(p.suffix).forEach(iv => playTone(midiToFreq(root + iv), when, dur, 0.16));
+  playTone(midiToFreq(root - 12), when, dur, 0.10); /* ルートの低音 */
+}
+function playSingleNote(midi){
+  if(!ensureAudio()) return;
+  playTone(midiToFreq(midi), audioCtx.currentTime, 1.1, 0.22);
+}
+
+/* ================= ループ再生 (lookahead スケジューラ) ================= */
+let schedulerTimer = null;
+let nextNoteTime = 0;
+const BEATS_PER_CHORD = 2;
+function secondsPerChord(){ return (60 / state.bpm) * BEATS_PER_CHORD; }
+
+function scheduler(){
+  const chords = transposedChords(currentCart(), state.key);
+  while(nextNoteTime < audioCtx.currentTime + 0.12){
+    const idx = currentIndex;
+    const sym = chords[idx].symbol;
+    scheduleChord(sym, nextNoteTime, Math.min(secondsPerChord() * 0.95, 1.6));
+    const delayMs = Math.max(0, (nextNoteTime - audioCtx.currentTime) * 1000);
+    setTimeout(() => highlight(idx), delayMs);
+    nextNoteTime += secondsPerChord();
+    currentIndex = (currentIndex + 1) % chords.length;
+  }
+}
+function startPlayback(){
+  if(!ensureAudio()) return;
+  currentIndex = 0;
+  nextNoteTime = audioCtx.currentTime + 0.06;
+  isPlaying = true;
+  schedulerTimer = setInterval(scheduler, 25);
+  document.getElementById("btnPlay").textContent = "■ 停止";
+  setStatus("ループ再生中：" + currentCart().name + "（キー " + state.key + "）");
+}
+function stopPlayback(){
+  if(schedulerTimer) clearInterval(schedulerTimer);
+  schedulerTimer = null;
+  isPlaying = false;
+  currentIndex = -1;
+  highlight(-1);
+  document.getElementById("btnPlay").textContent = "▶ ループ再生";
+  setStatus("停止しました。");
+}
+
+/* ================= 描画 ================= */
+const FUNC_CLASS = { T: "t", SD: "sd", D: "d" };
+function setStatus(msg){ /* 状態文は50字以内で渡すこと */
+  document.getElementById("labStatus").textContent = msg;
+}
+function renderAll(){
+  renderProgList(); renderFlow(); renderBlocks();
+  document.getElementById("bpmRange").value = state.bpm;
+  document.getElementById("bpmVal").textContent = state.bpm;
+  document.getElementById("keySelect").value = state.key;
+}
+function renderProgList(){
+  const wrap = document.getElementById("progList");
+  wrap.innerHTML = "";
+  CARTRIDGES.forEach(c => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "prog-btn" + (c.progressionId === state.progressionId ? " selected" : "");
+    const thumb = document.createElement("img");
+    thumb.src = "chord-flow-pack-" + c.progressionId + ".jpg";
+    thumb.alt = "";
+    b.appendChild(thumb);
+    const label = document.createElement("span");
+    label.textContent = c.name;
+    b.appendChild(label);
+    b.addEventListener("click", () => {
+      ensureAudio();
+      state.progressionId = c.progressionId;
+      if(isPlaying){ stopPlayback(); }
+      currentIndex = -1;
+      persist(); renderAll();
+      setStatus(c.name + "を選びました。");
+    });
+    wrap.appendChild(b);
+  });
+}
+function renderFlow(){
+  const flow = document.getElementById("flow");
+  flow.innerHTML = "";
+  const chords = transposedChords(currentCart(), state.key);
+  chords.forEach((c, i) => {
+    const node = document.createElement("div");
+    node.className = "node " + FUNC_CLASS[c.func];
+    node.id = "node-" + i;
+    node.innerHTML = "";
+    const s = document.createElement("span"); s.className = "sym"; s.textContent = c.symbol;
+    const d = document.createElement("span"); d.className = "deg"; d.textContent = c.degree;
+    const f = document.createElement("span"); f.className = "fn";  f.textContent = c.func;
+    node.appendChild(s); node.appendChild(d); node.appendChild(f);
+    flow.appendChild(node);
+    const arrow = document.createElement("div");
+    arrow.className = "arrow" + (i === chords.length - 1 ? " loop" : "");
+    arrow.textContent = i === chords.length - 1 ? "↩" : "→";
+    flow.appendChild(arrow);
+  });
+  highlight(currentIndex);
+}
+function renderBlocks(){
+  const wrap = document.getElementById("blocks");
+  wrap.innerHTML = "";
+  const chords = transposedChords(currentCart(), state.key);
+  chords.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "block " + FUNC_CLASS[c.func];
+    b.id = "block-" + i;
+    b.textContent = c.symbol;
+    b.addEventListener("click", () => {
+      if(!ensureAudio()) return;
+      scheduleChord(c.symbol, audioCtx.currentTime, 1.4);
+      highlight(i);
+      setStatus(c.symbol + "（" + c.degree + "／" + c.func + "）を鳴らしました。");
+    });
+    wrap.appendChild(b);
+  });
+}
+/* フロー図とコードブロックのハイライト。再生中は scheduler が currentIndex 経由で呼ぶ */
+function highlight(idx){
+  document.querySelectorAll(".node").forEach((n, i) => n.classList.toggle("active", i === idx));
+  document.querySelectorAll(".block").forEach((n, i) => n.classList.toggle("playing", i === idx));
+}
+
+/* ================= 簡易鍵盤 (C4〜E5) ================= */
+const WHITE_NOTES = [
+  { name:"C", midi:60 }, { name:"D", midi:62 }, { name:"E", midi:64 },
+  { name:"F", midi:65 }, { name:"G", midi:67 }, { name:"A", midi:69 },
+  { name:"B", midi:71 }, { name:"C", midi:72 }, { name:"D", midi:74 },
+  { name:"E", midi:76 }
+];
+/* 黒鍵: 白鍵インデックスの直後にある半音 (E,B の直後には無い) */
+const BLACK_AFTER = { 0:61, 1:63, 3:66, 4:68, 5:70, 7:73, 8:75 };
+function buildPiano(){
+  const wrap = document.getElementById("whiteKeys");
+  const piano = document.getElementById("piano");
+  WHITE_NOTES.forEach((n, i) => {
+    const k = document.createElement("button");
+    k.type = "button"; k.className = "wkey";
+    const lab = document.createElement("span");
+    lab.className = "wlabel"; lab.textContent = n.name;
+    k.appendChild(lab);
+    k.addEventListener("click", () => playSingleNote(n.midi));
+    wrap.appendChild(k);
+    if(BLACK_AFTER[i] !== undefined){
+      const bk = document.createElement("button");
+      bk.type = "button"; bk.className = "bkey";
+      const whiteW = 100 / WHITE_NOTES.length;
+      bk.style.width = (whiteW * 0.62) + "%";
+      bk.style.left = "calc(" + (whiteW * (i + 1)) + "% - " + (whiteW * 0.31) + "%)";
+      bk.setAttribute("aria-label", "black key");
+      const midi = BLACK_AFTER[i];
+      bk.addEventListener("click", () => playSingleNote(midi));
+      piano.appendChild(bk);
+    }
+  });
+}
+
+/* ================= 画面遷移 (タイトル標準 v1.1) ================= */
+function refreshTitle(){
+  const saved = loadSave();
+  document.getElementById("btnContinue").classList.toggle("hidden", !saved);
+}
+function enterLab(resume){
+  const saved = loadSave();
+  if(resume && saved){
+    state = { progressionId: saved.progressionId || "prog_oudou",
+              bpm: saved.bpm || 92, key: saved.key || "C" };
+  } else {
+    state = { progressionId: "prog_oudou", bpm: 92, key: "C" };
+    persist();
+  }
+  document.getElementById("titleScreen").classList.add("hidden");
+  document.getElementById("labScreen").classList.remove("hidden");
+  renderAll();
+  setStatus("ラボモードです。進行を選んで再生してください。");
+}
+document.getElementById("btnStart").addEventListener("click", () => {
+  ensureAudio();
+  if(loadSave()){
+    /* はじめから: セーブが消えることをダイアログで3回確認する */
+    if(!window.confirm("セーブデータを消して、はじめから始めますか？（確認 1/3）")) return;
+    if(!window.confirm("本当にセーブデータを消しますか？（確認 2/3）")) return;
+    if(!window.confirm("最終確認：セーブデータを消して開始します。（確認 3/3）")) return;
+    try{ localStorage.removeItem(SAVE_KEY); }catch(e){}
+  }
+  enterLab(false);
+});
+document.getElementById("btnContinue").addEventListener("click", () => {
+  ensureAudio();
+  enterLab(true);
+});
+document.getElementById("btnBackTitle").addEventListener("click", () => {
+  if(isPlaying) stopPlayback();
+  document.getElementById("labScreen").classList.add("hidden");
+  document.getElementById("titleScreen").classList.remove("hidden");
+  refreshTitle();
+});
+
+/* ================= ラボの操作 ================= */
+document.getElementById("btnPlay").addEventListener("click", () => {
+  if(isPlaying) stopPlayback(); else startPlayback();
+});
+document.getElementById("bpmRange").addEventListener("input", (e) => {
+  state.bpm = parseInt(e.target.value, 10);
+  document.getElementById("bpmVal").textContent = state.bpm;
+  persist();
+});
+document.getElementById("keySelect").addEventListener("change", (e) => {
+  state.key = e.target.value;
+  persist(); renderFlow(); renderBlocks();
+  setStatus("キーを " + state.key + " に移調しました。");
+});
+document.getElementById("btnQuiz").addEventListener("click", () => {
+  ensureAudio();
+  setStatus("クイズモードは未実装です（v0.2で追加予定）。");
+});
+
+buildPiano();
+refreshTitle();
+</script>
+</body>
+</html>
