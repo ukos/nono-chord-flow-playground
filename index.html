@@ -8,13 +8,13 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <!--
-  CHORD FLOW: Feel the Progression — v0.6 全12進行サムネイル完備版
+  CHORD FLOW: Feel the Progression — v0.7 解説テキスト組み込み版
   PREMISE: タイトル全体の制作。形: 安定→展開→緊張→安定の気持ちよさを、
   機能色とフロー図の光の移動と和音ループで体感する学習アプリ。
   - 単一HTML・依存ゼロ / Web Audio API で和音再生
   - AudioContext は click ハンドラ内でのみ生成・resume する (pointerdown では生成しない)
   - ロゴは 2026-12-18 採用済み (chord-flow-logo.jpg)、アイコンはロゴから生成
-  - 収録12進行は 2026-12-18 ユーザー確定。解説テキストは未決
+  - 収録12進行は 2026-12-18 ユーザー確定。解説テキストは v0.7 で組み込み済み
   - 音色切り替え / リズムパターン切り替えは未決のため未実装 (ピアノ風1種のみ)
   - クイズモードは v0.5 で実装 (進行当て/穴埋めの2形式、習熟度は localStorage に保存)
   - クイズの UI 音は nono-sfx (sfx/*.mp3) を Audio 要素で再生する
@@ -57,6 +57,7 @@
   header.lab-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
   header.lab-head h1{font-size:19px;margin:6px 0;}
   #labStatus{font-size:13px;color:var(--muted);min-height:1.4em;margin:2px 0 10px;}
+  .prog-desc{font-size:14px;line-height:1.7;margin:10px 0 0;}
   section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px;}
   section h2{font-size:14px;margin:0 0 10px;color:var(--muted);letter-spacing:.06em;}
   .note{font-size:12px;color:var(--muted);}
@@ -166,7 +167,7 @@
 <div id="labScreen" class="hidden">
   <img class="lab-banner" src="chord-flow-lab-banner.jpg" alt="">
   <header class="lab-head">
-    <h1>CHORD FLOW <span class="note">ラボモード v0.6</span></h1>
+    <h1>CHORD FLOW <span class="note">ラボモード v0.7</span></h1>
     <button id="btnBackTitle" class="prog-btn" type="button">タイトルへ</button>
   </header>
   <div id="labStatus"></div>
@@ -181,9 +182,9 @@
   </section>
 
   <section>
-    <h2>進行を選ぶ（全12進行・解説は未決）</h2>
+    <h2>進行を選ぶ（全12進行）</h2>
     <div id="progList" class="prog-list"></div>
-    <p class="note">収録12進行は確定済みです。解説テキストのみ未決事項です。</p>
+    <p id="labDesc" class="prog-desc"></p>
   </section>
 
   <section>
@@ -231,7 +232,7 @@
 <!-- ================= クイズ画面 ================= -->
 <div id="quizScreen" class="hidden">
   <header class="lab-head">
-    <h1>CHORD FLOW <span class="note">クイズモード v0.6</span></h1>
+    <h1>CHORD FLOW <span class="note">クイズモード v0.7</span></h1>
     <button id="btnBackLab" class="prog-btn" type="button">ラボへもどる</button>
   </header>
   <div id="quizStatus"></div>
@@ -250,6 +251,7 @@
       <button id="btnQuizNext" class="ctl-btn hidden" type="button">次の問題</button>
     </div>
     <div id="quizChoices" class="quiz-choices"></div>
+    <p id="quizDesc" class="prog-desc hidden"></p>
   </section>
 
   <section id="masteredBox" class="hidden">
@@ -270,13 +272,14 @@
 /* =========================================================
    進行カートリッジ (1進行 = 1 JSON カートリッジ)
    収録12進行は 2026-12-18 にユーザーが確定した導入・基礎編の全集。
-   解説テキストは未決。symbols は defaultKey = C 基準。
+   解説テキスト (desc) は 2026-12-19 ユーザー承認の下書きを収録。symbols は defaultKey = C 基準。
    移調はコード側で計算し度数表示は不変。
    ========================================================= */
 const CARTRIDGES = [
   {
     "progressionId": "prog_oudou",
     "name": "王道進行",
+    "desc": "開けた空へ駆け上がるような明るさが、最後にそっと落ち着く進行です。黄の展開から赤の緊張へ一気に高まり、青緑の安定へ着地する流れが、そのままサビの気持ちよさになります。最後の2つの和音で力が抜けていくところに耳を澄ましてください。",
     "level": "beginner",
     "defaultKey": "C",
     "chords": [
@@ -289,6 +292,7 @@ const CARTRIDGES = [
   {
     "progressionId": "prog_canon",
     "name": "カノン進行",
+    "desc": "同じ景色が少しずつ色づきながら繰り返される、安心感のある大きな循環です。青緑の安定を起点に、黄の展開を経て赤の緊張で締め、また先頭へ戻ります。8つの和音が切れ目なく巡る滑らかさに注目してください。",
     "level": "beginner",
     "defaultKey": "C",
     "chords": [
@@ -305,6 +309,7 @@ const CARTRIDGES = [
   {
     "progressionId": "prog_komuro",
     "name": "小室哲哉進行",
+    "desc": "切なさから始まって、まっすぐ前へ走り出す疾走感のある進行です。青緑の安定から黄の展開へ広がり、最後は赤の緊張で先頭へ押し戻されるため、ループが止まりません。90年代ダンスポップの気配を感じながら、巡り続ける感じを味わってください。",
     "level": "beginner",
     "defaultKey": "C",
     "chords": [
@@ -322,6 +327,7 @@ const CARTRIDGES = [
        表記には諸説があるため、確定解説は未決事項として扱う。 */
     "progressionId": "prog_marusa",
     "name": "丸サ進行",
+    "desc": "都会の夜に似合う、まろやかで少し大人の循環です。7th（四和音）の響きが全体を柔らかく包み、黄の展開から赤の緊張を経て青緑へ、さらに赤へと揺れ続けます。なお、この進行の呼び方や度数の解釈には諸説あります。コード同士のなめらかなつながりに注目してください。",
     "level": "intermediate",
     "defaultKey": "C",
     "chords": [
@@ -334,6 +340,7 @@ const CARTRIDGES = [
   {
     "progressionId": "prog_251",
     "name": "ツーファイブワン",
+    "desc": "たった3つの和音で「帰ってきた」と感じられる、解決感の見本のような進行です。黄の展開、赤の緊張、青緑の安定と、機能が順番に仕事をします。最後の和音で肩の力が抜ける瞬間が、この進行の聴きどころです。",
     "level": "beginner",
     "defaultKey": "C",
     "chords": [
@@ -345,6 +352,7 @@ const CARTRIDGES = [
   {
     "progressionId": "prog_poppunk",
     "name": "ポップパンク進行",
+    "desc": "若さと勢いがそのまま音になった、まっすぐで明るい進行です。青緑の安定から赤の緊張へ跳ね、黄の展開で締めるため、何度巡っても飽きません。和音が4つとも力強く鳴る、単純さの気持ちよさを感じてください。",
     "level": "beginner",
     "defaultKey": "C",
     "chords": [
@@ -357,6 +365,7 @@ const CARTRIDGES = [
   {
     "progressionId": "prog_50s",
     "name": "50s進行",
+    "desc": "懐かしいレコードのような、温かく丸い循環です。青緑の安定が2つ続いて場を和ませ、黄の展開から赤の緊張へ渡して先頭へ戻ります。1950年代のポップスやドゥーワップの気配とともに、ゆったり巡る感じを味わってください。",
     "level": "beginner",
     "defaultKey": "C",
     "chords": [
@@ -369,6 +378,7 @@ const CARTRIDGES = [
   {
     "progressionId": "prog_1625",
     "name": "1625進行",
+    "desc": "曲の締めくくりや間奏で静かに回る、ターンアラウンド（循環の型）です。青緑の安定から黄の展開、赤の緊張へと手際よく渡り、先頭へ戻る準備をします。派手さはありませんが、和音の受け渡しの滑らかさに注目してください。",
     "level": "beginner",
     "defaultKey": "C",
     "chords": [
@@ -384,6 +394,7 @@ const CARTRIDGES = [
        先頭へ戻す力が強いため func は D とした。 */
     "progressionId": "prog_andalusia",
     "name": "アンダルシア進行",
+    "desc": "階段を一段ずつ下りていくような、情熱と哀愁の進行です。青緑から始まり、黄へ下り、最後の赤い緊張が先頭へ強く引き戻します。フラメンコをはじめ、地中海の音楽の気配を感じながら、下りていく重みを味わってください。",
     "level": "intermediate",
     "defaultKey": "C",
     "chords": [
@@ -398,6 +409,7 @@ const CARTRIDGES = [
        (V7/VIm) のため func は D。 */
     "progressionId": "prog_secdom",
     "name": "セカンダリードミナント進行",
+    "desc": "本道から外れた「寄り道」の和音が、次の和音をぐっと引き寄せる進行です。2つ目の赤い緊張（III7）は、続く青緑のVImへの副ドミナント（本来の場所以外へ解決したがる和音）です。寄り道なのに一番印象に残る、その引っ張る力に注目してください。",
     "level": "intermediate",
     "defaultKey": "C",
     "chords": [
@@ -413,6 +425,7 @@ const CARTRIDGES = [
        I7 は IV への副ドミナント (V7/IV) のため func は D。 */
     "progressionId": "prog_cliche",
     "name": "クリシェ進行",
+    "desc": "根音は動かないのに、内側の音が半音ずつ下りて景色が変わっていく進行です。青緑の安定の中で少しずつ緊張が育ち、最後に赤から黄の展開へ開けます。和音の名前より、内側の線が静かに下りていく動きに耳を澄ましてください。",
     "level": "intermediate",
     "defaultKey": "C",
     "chords": [
@@ -425,6 +438,7 @@ const CARTRIDGES = [
   {
     "progressionId": "prog_minor251",
     "name": "マイナー251進行",
+    "desc": "ツーファイブワンの短調版で、落ち着いた哀愁へ解決する進行です。黄の展開、赤の緊張を経て、明るい青緑ではなく、少し影のある青緑のVImへ着地します。同じ型でも着地点の色でこんなに気配が変わる、という違いを聴いてください。",
     "level": "intermediate",
     "defaultKey": "C",
     "chords": [
@@ -589,6 +603,7 @@ function setStatus(msg){ /* 状態文は50字以内で渡すこと */
 }
 function renderAll(){
   renderProgList(); renderFlow(); renderBlocks();
+  document.getElementById("labDesc").textContent = currentCart().desc || "";
   document.getElementById("bpmRange").value = state.bpm;
   document.getElementById("bpmVal").textContent = state.bpm;
   document.getElementById("keySelect").value = state.key;
@@ -704,7 +719,7 @@ function buildPiano(){
    ① 進行当て: 進行を1周だけ再生し、進行名を4択で答える。キーは C/G/F/D からランダム。
    ② 穴埋め: コード列の1つを「？」にし、その位置は無音で再生、コード記号を4択で答える。キーは C 固定。
    選択肢は Fisher-Yates シャッフルで並べる (正解位置の偏りを作らない)。
-   解説テキストは未決のため付けない。 */
+   回答後にその進行の解説テキスト (desc) を表示する。 */
 const MASTERY_KEY = "chordflow_mastery_v1";
 const QUIZ_BPM = 92;
 const QUIZ_KEYS = ["C", "G", "F", "D"];
@@ -894,6 +909,7 @@ function newQuestion(){
   stopQuizPlayback();
   document.getElementById("masteredBox").classList.add("hidden");
   document.getElementById("btnQuizNext").classList.add("hidden");
+  document.getElementById("quizDesc").classList.add("hidden");
   quiz = Math.random() < 0.5 ? makeNameQuestion() : makeFillQuestion();
   document.getElementById("quizTypeLabel").textContent =
     quiz.type === "name" ? "問題：進行当て" : "問題：穴埋め";
@@ -931,6 +947,9 @@ function answerQuiz(idx){
       "「" + quiz.cart.name + "」が定着しました！";
     document.getElementById("masteredBox").classList.remove("hidden");
   }
+  const qd = document.getElementById("quizDesc");
+  qd.textContent = quiz.cart.desc || "";
+  qd.classList.remove("hidden");
   updateScoreDisplay();
   renderMasteryList();
   document.getElementById("btnQuizNext").classList.remove("hidden");
