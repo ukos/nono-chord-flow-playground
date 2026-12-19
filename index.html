@@ -8,15 +8,16 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <!--
-  CHORD FLOW: Feel the Progression — v0.4 全12進行収録版（ラボモード先行）
+  CHORD FLOW: Feel the Progression — v0.5 クイズモード実装版
   PREMISE: タイトル全体の制作。形: 安定→展開→緊張→安定の気持ちよさを、
   機能色とフロー図の光の移動と和音ループで体感する学習アプリ。
   - 単一HTML・依存ゼロ / Web Audio API で和音再生
   - AudioContext は click ハンドラ内でのみ生成・resume する (pointerdown では生成しない)
   - ロゴは 2026-12-18 採用済み (chord-flow-logo.jpg)、アイコンはロゴから生成
-  - 収録進行は仮収録・解説テキスト未決 (骨格メモ記載分のみ)
+  - 収録12進行は 2026-12-18 ユーザー確定。解説テキストは未決
   - 音色切り替え / リズムパターン切り替えは未決のため未実装 (ピアノ風1種のみ)
-  - クイズモードは未実装 (プレースホルダのみ)
+  - クイズモードは v0.5 で実装 (進行当て/穴埋めの2形式、習熟度は localStorage に保存)
+  - クイズの UI 音は nono-sfx (sfx/*.mp3) を Audio 要素で再生する
 -->
 <style>
   :root{
@@ -118,6 +119,33 @@
   .wkey .wlabel{position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:11px;color:var(--muted);}
   .bkey{position:absolute;top:0;height:58%;background:#22262e;border-radius:0 0 5px 5px;z-index:2;border:1px solid #000;}
   .bkey:active,.bkey.hit{background:#4a5160;}
+
+  /* ===== クイズ画面 ===== */
+  #quizScreen{max-width:760px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 32px;}
+  #quizStatus{font-size:13px;color:var(--muted);min-height:1.4em;margin:2px 0 10px;}
+  .quiz-score{font-size:15px;font-weight:700;}
+  #quizFlow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;row-gap:10px;}
+  .qnode{
+    min-width:70px;flex:1 1 70px;max-width:120px;
+    border-radius:12px;padding:10px 6px;text-align:center;border:2.5px solid;
+    transition:box-shadow .12s, transform .12s, background .12s;
+  }
+  .qnode .sym{font-size:19px;font-weight:800;display:block;}
+  .qnode .deg{font-size:12px;color:var(--muted);display:block;margin-top:2px;}
+  .qnode .fn {font-size:11px;font-weight:700;display:block;margin-top:2px;}
+  .qnode.t {border-color:var(--func-t); background:var(--func-t-bg);}
+  .qnode.sd{border-color:var(--func-sd);background:var(--func-sd-bg);}
+  .qnode.d {border-color:var(--func-d); background:var(--func-d-bg);}
+  .qnode.t.active {box-shadow:0 0 0 4px var(--func-t-glow), 0 0 22px var(--func-t-glow); transform:scale(1.07);background:#fff;}
+  .qnode.sd.active{box-shadow:0 0 0 4px var(--func-sd-glow),0 0 22px var(--func-sd-glow);transform:scale(1.07);background:#fff;}
+  .qnode.d.active {box-shadow:0 0 0 4px var(--func-d-glow), 0 0 22px var(--func-d-glow); transform:scale(1.07);background:#fff;}
+  .quiz-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;}
+  .choice-btn{min-height:52px;padding:10px 12px;font-size:16px;font-weight:700;text-align:left;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);}
+  .choice-btn.correct{border-color:var(--func-t);background:var(--func-t-bg);}
+  .choice-btn.wrong{border-color:var(--func-d);background:var(--func-d-bg);}
+  .mastery-list{display:flex;flex-wrap:wrap;gap:6px;}
+  .mastery-item{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:#fff;}
+  #masteredBox img{width:100%;height:auto;display:block;border-radius:12px;margin-bottom:10px;}
 </style>
 </head>
 <body>
@@ -138,7 +166,7 @@
 <div id="labScreen" class="hidden">
   <img class="lab-banner" src="chord-flow-lab-banner.jpg" alt="">
   <header class="lab-head">
-    <h1>CHORD FLOW <span class="note">ラボモード v0.4</span></h1>
+    <h1>CHORD FLOW <span class="note">ラボモード v0.5</span></h1>
     <button id="btnBackTitle" class="prog-btn" type="button">タイトルへ</button>
   </header>
   <div id="labStatus"></div>
@@ -153,9 +181,9 @@
   </section>
 
   <section>
-    <h2>進行を選ぶ（仮収録・解説は未決）</h2>
+    <h2>進行を選ぶ（全12進行・解説は未決）</h2>
     <div id="progList" class="prog-list"></div>
-    <p class="note">収録リストと解説テキストは未決事項のため、骨格メモ記載分を仮収録しています。</p>
+    <p class="note">収録12進行は確定済みです。解説テキストのみ未決事項です。</p>
   </section>
 
   <section>
@@ -197,6 +225,43 @@
   <section>
     <h2>簡易鍵盤（タップで単音再生）</h2>
     <div id="piano" class="piano"><div class="white-keys" id="whiteKeys"></div></div>
+  </section>
+</div>
+
+<!-- ================= クイズ画面 ================= -->
+<div id="quizScreen" class="hidden">
+  <header class="lab-head">
+    <h1>CHORD FLOW <span class="note">クイズモード v0.5</span></h1>
+    <button id="btnBackLab" class="prog-btn" type="button">ラボへもどる</button>
+  </header>
+  <div id="quizStatus"></div>
+
+  <section>
+    <h2>スコア</h2>
+    <div id="quizScore" class="quiz-score"></div>
+  </section>
+
+  <section>
+    <h2 id="quizTypeLabel">問題</h2>
+    <p id="quizQuestion"></p>
+    <div id="quizFlow"></div>
+    <div class="controls" style="margin-top:12px;">
+      <button id="btnQuizReplay" class="ctl-btn sub" type="button">もう一度聴く</button>
+      <button id="btnQuizNext" class="ctl-btn hidden" type="button">次の問題</button>
+    </div>
+    <div id="quizChoices" class="quiz-choices"></div>
+  </section>
+
+  <section id="masteredBox" class="hidden">
+    <h2>定着しました</h2>
+    <img src="chord-flow-mastered.jpg" alt="">
+    <p id="masteredText"></p>
+    <button id="btnMasteredClose" class="ctl-btn sub" type="button">閉じる</button>
+  </section>
+
+  <section>
+    <h2>習熟度（12進行）</h2>
+    <div id="masteryList" class="mastery-list"></div>
   </section>
 </div>
 
@@ -634,6 +699,263 @@ function buildPiano(){
   });
 }
 
+/* ================= クイズモード (v0.5) =================
+   出題は2形式をランダムに選ぶ:
+   ① 進行当て: 進行を1周だけ再生し、進行名を4択で答える。キーは C/G/F/D からランダム。
+   ② 穴埋め: コード列の1つを「？」にし、その位置は無音で再生、コード記号を4択で答える。キーは C 固定。
+   選択肢は Fisher-Yates シャッフルで並べる (正解位置の偏りを作らない)。
+   解説テキストは未決のため付けない。 */
+const MASTERY_KEY = "chordflow_mastery_v1";
+const QUIZ_BPM = 92;
+const QUIZ_KEYS = ["C", "G", "F", "D"];
+let quiz = null;          /* 現在の問題 { type, cart, key, blankIndex, choices, answerIndex, answered } */
+let quizTimers = [];
+let mastery = loadMastery();
+
+/* ---------- 純粋ロジック (出題生成・習熟度) ---------- */
+function shuffleFY(arr){
+  for(let i = arr.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  }
+  return arr;
+}
+function makeNameQuestion(){
+  const cart = CARTRIDGES[Math.floor(Math.random() * CARTRIDGES.length)];
+  const others = shuffleFY(CARTRIDGES.filter(c => c !== cart)).slice(0, 3);
+  const picks = shuffleFY([cart].concat(others));
+  return {
+    type: "name", cart: cart,
+    key: QUIZ_KEYS[Math.floor(Math.random() * QUIZ_KEYS.length)],
+    blankIndex: -1,
+    choices: picks.map(c => c.name),
+    answerIndex: picks.indexOf(cart),
+    answered: false
+  };
+}
+function makeFillQuestion(){
+  const cart = CARTRIDGES[Math.floor(Math.random() * CARTRIDGES.length)];
+  const blankIndex = Math.floor(Math.random() * cart.chords.length);
+  const answer = cart.chords[blankIndex];
+  const pool = [];
+  const pushUnique = s => { if(s !== answer.symbol && pool.indexOf(s) < 0) pool.push(s); };
+  /* ダミー候補: 同じ進行の他コード → 他進行の同度数コード → 全コード記号 の順に集める */
+  shuffleFY(cart.chords.filter((c, i) => i !== blankIndex).map(c => c.symbol)).forEach(pushUnique);
+  const sameDegree = [];
+  CARTRIDGES.forEach(c => c.chords.forEach(ch => { if(ch.degree === answer.degree) sameDegree.push(ch.symbol); }));
+  shuffleFY(sameDegree).forEach(pushUnique);
+  const allSymbols = [];
+  CARTRIDGES.forEach(c => c.chords.forEach(ch => allSymbols.push(ch.symbol)));
+  shuffleFY(allSymbols).forEach(pushUnique);
+  const choices = shuffleFY([answer.symbol].concat(pool.slice(0, 3)));
+  return {
+    type: "fill", cart: cart, key: "C", blankIndex: blankIndex,
+    choices: choices,
+    answerIndex: choices.indexOf(answer.symbol),
+    answered: false
+  };
+}
+function emptyMastery(){
+  return { progs: {}, score: { total: 0, correct: 0, streak: 0 } };
+}
+function loadMastery(){
+  try{
+    const raw = localStorage.getItem(MASTERY_KEY);
+    if(!raw) return emptyMastery();
+    const m = JSON.parse(raw);
+    if(!m || typeof m !== "object" || !m.progs || !m.score) return emptyMastery();
+    return m;
+  }catch(e){ return emptyMastery(); }
+}
+function saveMastery(){
+  try{ localStorage.setItem(MASTERY_KEY, JSON.stringify(mastery)); }catch(e){}
+}
+function stageOf(m, progressionId){
+  const p = m.progs[progressionId];
+  if(!p || !p.answered) return "未学習";
+  return p.mastered ? "定着" : "学習中";
+}
+/* 1問の回答を記録する。{ justMastered } を返す */
+function recordAnswer(m, progressionId, correct){
+  if(!m.progs[progressionId]) m.progs[progressionId] = { answered: 0, streak: 0, mastered: false };
+  const p = m.progs[progressionId];
+  const before = stageOf(m, progressionId);
+  p.answered++;
+  m.score.total++;
+  if(correct){
+    p.streak++;
+    m.score.correct++;
+    m.score.streak++;
+    if(p.streak >= 3) p.mastered = true; /* 定着は一度達したら保持する */
+  }else{
+    p.streak = 0;      /* 不正解でその進行の連続正解はリセット */
+    m.score.streak = 0;
+  }
+  return { justMastered: before !== "定着" && stageOf(m, progressionId) === "定着" };
+}
+
+/* ---------- UI 音 (nono-sfx) ---------- */
+function playSfx(file){
+  try{
+    const a = new Audio("sfx/" + file);
+    a.volume = 0.7;
+    const p = a.play();
+    if(p && p.catch) p.catch(() => {});
+  }catch(e){ /* 読み込み・再生に失敗してもクイズは止めない */ }
+}
+
+/* ---------- クイズ再生 (1周のみ・固定テンポ) ---------- */
+function quizSecondsPerChord(){ return (60 / QUIZ_BPM) * BEATS_PER_CHORD; }
+function quizHighlight(idx){
+  document.querySelectorAll(".qnode").forEach((n, i) => n.classList.toggle("active", i === idx));
+}
+function stopQuizPlayback(){
+  quizTimers.forEach(id => clearTimeout(id));
+  quizTimers = [];
+  quizHighlight(-1);
+}
+function playQuizOnce(){
+  if(!quiz) return;
+  if(!ensureAudio()) return;
+  stopQuizPlayback();
+  const chords = transposedChords(quiz.cart, quiz.key);
+  const spc = quizSecondsPerChord();
+  const start = audioCtx.currentTime + 0.06;
+  chords.forEach((c, i) => {
+    const when = start + i * spc;
+    const muted = quiz.type === "fill" && i === quiz.blankIndex; /* 穴埋め位置は無音 */
+    if(!muted) scheduleChord(c.symbol, when, Math.min(spc * 0.95, 1.6));
+    const delayMs = Math.max(0, (when - audioCtx.currentTime) * 1000);
+    quizTimers.push(setTimeout(() => quizHighlight(i), delayMs));
+  });
+  const endMs = Math.max(0, (start + chords.length * spc - audioCtx.currentTime) * 1000);
+  quizTimers.push(setTimeout(() => quizHighlight(-1), endMs));
+}
+
+/* ---------- クイズ描画・進行 ---------- */
+function setQuizStatus(msg){ /* 状態文は50字以内で渡すこと */
+  document.getElementById("quizStatus").textContent = msg;
+}
+function renderQuizFlow(){
+  const flow = document.getElementById("quizFlow");
+  flow.innerHTML = "";
+  const chords = transposedChords(quiz.cart, quiz.key);
+  chords.forEach((c, i) => {
+    const node = document.createElement("div");
+    node.className = "qnode " + FUNC_CLASS[c.func];
+    const s = document.createElement("span"); s.className = "sym";
+    const d = document.createElement("span"); d.className = "deg";
+    const f = document.createElement("span"); f.className = "fn"; f.textContent = c.func;
+    if(quiz.type === "fill"){
+      const blank = i === quiz.blankIndex;
+      s.textContent = blank ? "？" : c.symbol;
+      d.textContent = blank ? "？" : c.degree;
+    }else{
+      /* 進行当てでは答えが読めてしまわないよう記号・度数は伏せ、機能だけ見せる */
+      s.textContent = "♪";
+      d.textContent = (i + 1) + "つ目";
+    }
+    node.appendChild(s); node.appendChild(d); node.appendChild(f);
+    flow.appendChild(node);
+    const arrow = document.createElement("div");
+    arrow.className = "arrow";
+    arrow.textContent = i === chords.length - 1 ? "" : "→"; /* 1周で終わるため戻り矢印は付けない */
+    flow.appendChild(arrow);
+  });
+}
+function renderQuizChoices(){
+  const wrap = document.getElementById("quizChoices");
+  wrap.innerHTML = "";
+  quiz.choices.forEach((label, idx) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "choice-btn";
+    b.textContent = label;
+    b.addEventListener("click", () => answerQuiz(idx));
+    wrap.appendChild(b);
+  });
+}
+function updateScoreDisplay(){
+  const s = mastery.score;
+  document.getElementById("quizScore").textContent =
+    "連続正解：" + s.streak + "／通算：" + s.total + "問中" + s.correct + "問正解";
+}
+function renderMasteryList(){
+  const wrap = document.getElementById("masteryList");
+  wrap.innerHTML = "";
+  CARTRIDGES.forEach(c => {
+    const item = document.createElement("span");
+    item.className = "mastery-item";
+    item.textContent = c.name + "：" + stageOf(mastery, c.progressionId);
+    wrap.appendChild(item);
+  });
+}
+function newQuestion(){
+  stopQuizPlayback();
+  document.getElementById("masteredBox").classList.add("hidden");
+  document.getElementById("btnQuizNext").classList.add("hidden");
+  quiz = Math.random() < 0.5 ? makeNameQuestion() : makeFillQuestion();
+  document.getElementById("quizTypeLabel").textContent =
+    quiz.type === "name" ? "問題：進行当て" : "問題：穴埋め";
+  document.getElementById("quizQuestion").textContent =
+    quiz.type === "name"
+      ? "聴こえた進行はどれでしょう？（キー " + quiz.key + "）"
+      : "？に入るコードはどれでしょう？（キー C）";
+  renderQuizFlow();
+  renderQuizChoices();
+  updateScoreDisplay();
+  renderMasteryList();
+  setQuizStatus("再生中です。聴いてから答えてください。");
+  playQuizOnce();
+}
+function answerQuiz(idx){
+  if(!quiz || quiz.answered) return;
+  quiz.answered = true;
+  playSfx("click_001.mp3");
+  const correct = idx === quiz.answerIndex;
+  const res = recordAnswer(mastery, quiz.cart.progressionId, correct);
+  saveMastery();
+  playSfx(correct ? "confirmation_001.mp3" : "error_002.mp3");
+  const btns = document.getElementById("quizChoices").children;
+  for(let i = 0; i < btns.length; i++){
+    btns[i].disabled = true;
+    if(i === quiz.answerIndex) btns[i].classList.add("correct");
+    else if(i === idx) btns[i].classList.add("wrong");
+  }
+  const answerLabel = quiz.type === "name" ? quiz.cart.name : quiz.choices[quiz.answerIndex];
+  setQuizStatus(correct
+    ? "正解です！正解は「" + answerLabel + "」です。"
+    : "不正解です。正解は「" + answerLabel + "」です。");
+  if(res.justMastered){
+    document.getElementById("masteredText").textContent =
+      "「" + quiz.cart.name + "」が定着しました！";
+    document.getElementById("masteredBox").classList.remove("hidden");
+  }
+  updateScoreDisplay();
+  renderMasteryList();
+  document.getElementById("btnQuizNext").classList.remove("hidden");
+}
+function enterQuiz(){
+  if(isPlaying) stopPlayback();
+  stopQuizPlayback();
+  document.getElementById("labScreen").classList.add("hidden");
+  document.getElementById("quizScreen").classList.remove("hidden");
+  setQuizStatus("クイズモードです。聴いて答えてください。");
+  newQuestion();
+}
+function exitQuiz(){
+  stopQuizPlayback();
+  document.getElementById("quizScreen").classList.add("hidden");
+  document.getElementById("labScreen").classList.remove("hidden");
+  setStatus("ラボモードにもどりました。");
+}
+document.getElementById("btnBackLab").addEventListener("click", () => { exitQuiz(); });
+document.getElementById("btnQuizReplay").addEventListener("click", () => { playQuizOnce(); });
+document.getElementById("btnQuizNext").addEventListener("click", () => { newQuestion(); });
+document.getElementById("btnMasteredClose").addEventListener("click", () => {
+  document.getElementById("masteredBox").classList.add("hidden");
+});
+
 /* ================= 画面遷移 (タイトル標準 v1.1) ================= */
 function refreshTitle(){
   const saved = loadSave();
@@ -649,6 +971,7 @@ function enterLab(resume){
     persist();
   }
   document.getElementById("titleScreen").classList.add("hidden");
+  document.getElementById("quizScreen").classList.add("hidden");
   document.getElementById("labScreen").classList.remove("hidden");
   renderAll();
   setStatus("ラボモードです。進行を選んで再生してください。");
@@ -660,7 +983,8 @@ document.getElementById("btnStart").addEventListener("click", () => {
     if(!window.confirm("セーブデータを消して、はじめから始めますか？（確認 1/3）")) return;
     if(!window.confirm("本当にセーブデータを消しますか？（確認 2/3）")) return;
     if(!window.confirm("最終確認：セーブデータを消して開始します。（確認 3/3）")) return;
-    try{ localStorage.removeItem(SAVE_KEY); }catch(e){}
+    try{ localStorage.removeItem(SAVE_KEY); localStorage.removeItem(MASTERY_KEY); }catch(e){}
+    mastery = emptyMastery();
   }
   enterLab(false);
 });
@@ -670,6 +994,8 @@ document.getElementById("btnContinue").addEventListener("click", () => {
 });
 document.getElementById("btnBackTitle").addEventListener("click", () => {
   if(isPlaying) stopPlayback();
+  stopQuizPlayback();
+  document.getElementById("quizScreen").classList.add("hidden");
   document.getElementById("labScreen").classList.add("hidden");
   document.getElementById("titleScreen").classList.remove("hidden");
   refreshTitle();
@@ -691,7 +1017,7 @@ document.getElementById("keySelect").addEventListener("change", (e) => {
 });
 document.getElementById("btnQuiz").addEventListener("click", () => {
   ensureAudio();
-  setStatus("クイズモードは未実装です（v0.2で追加予定）。");
+  enterQuiz();
 });
 
 buildPiano();
