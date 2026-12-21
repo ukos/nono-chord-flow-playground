@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <!--
-  CHORD FLOW: Feel the Progression — v0.7 解説テキスト組み込み版
+  CHORD FLOW: Feel the Progression — v0.8 音の厚み（編曲テンプレート応用）版
   PREMISE: タイトル全体の制作。形: 安定→展開→緊張→安定の気持ちよさを、
   機能色とフロー図の光の移動と和音ループで体感する学習アプリ。
   - 単一HTML・依存ゼロ / Web Audio API で和音再生
@@ -18,6 +18,11 @@
   - 音色切り替え / リズムパターン切り替えは未決のため未実装 (ピアノ風1種のみ)
   - クイズモードは v0.5 で実装 (進行当て/穴埋めの2形式、習熟度は localStorage に保存)
   - クイズの UI 音は nono-sfx (sfx/*.mp3) を Audio 要素で再生する
+  - v0.8: 和音再生に BGM編曲テンプレート (bgm-arrangement-template-2026-12-12) の
+    標準値を応用して「音の厚み」を付けた。前提の解釈: テンプレート正本は学ぶ系を
+    適用外とするが、本作の和音再生は BGM ではなく教材そのものであり、今回は
+    ユーザーの明示指示により BGM としてではなく和音再生の編曲に標準値を応用する。
+    効果音 (nono-sfx) は従来どおり残響の対象外 (直結のまま)。
 -->
 <style>
   :root{
@@ -167,7 +172,7 @@
 <div id="labScreen" class="hidden">
   <img class="lab-banner" src="chord-flow-lab-banner.jpg" alt="">
   <header class="lab-head">
-    <h1>CHORD FLOW <span class="note">ラボモード v0.7</span></h1>
+    <h1>CHORD FLOW <span class="note">ラボモード v0.8</span></h1>
     <button id="btnBackTitle" class="prog-btn" type="button">タイトルへ</button>
   </header>
   <div id="labStatus"></div>
@@ -214,8 +219,9 @@
         </select>
       </div>
       <button id="btnQuiz" class="ctl-btn sub" type="button">クイズモード</button>
+      <button id="btnThick" class="ctl-btn sub" type="button">音の厚み：あり</button>
     </div>
-    <p class="note">音色はピアノ風1種のみです（音色・リズムの切り替えは未決のため未実装）。</p>
+    <p class="note">音色はピアノ風1種のみです。「音の厚み」は編曲（声部の重なり・残響）のあり／なし切替です。</p>
   </section>
 
   <section>
@@ -232,7 +238,7 @@
 <!-- ================= クイズ画面 ================= -->
 <div id="quizScreen" class="hidden">
   <header class="lab-head">
-    <h1>CHORD FLOW <span class="note">クイズモード v0.7</span></h1>
+    <h1>CHORD FLOW <span class="note">クイズモード v0.8</span></h1>
     <button id="btnBackLab" class="prog-btn" type="button">ラボへもどる</button>
   </header>
   <div id="quizStatus"></div>
@@ -504,7 +510,7 @@ function midiToFreq(m){ return 440 * Math.pow(2, (m - 69) / 12); }
 
 /* ================= 状態 ================= */
 const SAVE_KEY = "chordflow_save_v1";
-let state = { progressionId: "prog_oudou", bpm: 92, key: "C" };
+let state = { progressionId: "prog_oudou", bpm: 92, key: "C", thick: true };
 let currentIndex = -1;      /* 再生中のコード位置。フロー図ハイライトと共有する */
 let isPlaying = false;
 
@@ -529,6 +535,7 @@ function ensureAudio(){
   if(!audioCtx){
     const AC = window.AudioContext || window.webkitAudioContext;
     if(AC) audioCtx = new AC();
+    if(audioCtx) buildAudioGraph();
   }
   if(audioCtx && audioCtx.state === "suspended") audioCtx.resume();
   return audioCtx;
@@ -556,7 +563,175 @@ function scheduleChord(symbol, when, dur){
 }
 function playSingleNote(midi){
   if(!ensureAudio()) return;
-  playTone(midiToFreq(midi), audioCtx.currentTime, 1.1, 0.22);
+  if(!chordBus) buildAudioGraph();
+  /* 簡易鍵盤の単音も和音バス (リバーブ込み) を通して統一感を出す。
+     シャドウやアルペジオは付けない。 */
+  playToneRich(midiToFreq(midi), audioCtx.currentTime, 1.1, 0.22, "single");
+}
+
+/* ================= 編曲 (v0.8: 音の厚み) =================
+   前提の解釈: BGM編曲テンプレート (bgm-arrangement-template-2026-12-12) の正本は
+   学ぶ系を適用外とするが、本作の和音再生は BGM ではなく教材そのものであり、
+   今回はユーザーの明示指示により、標準値を BGM としてではなく和音再生の
+   編曲に応用する。音色コアは、ユーザーが試聴して通した BRASS ORBIT '64 の
+   実装 (makeVoice / getVerb / playPhrase) に寄せた。
+   - 音色: BRASS makeVoice 方式 (下記 playToneRich)。
+   - リバーブ: BRASS getVerb 方式 (生成インパルス 2.4秒ステレオ、減衰 pow(1-t, 2.6)、
+     リターン 0.5)。送りは音ごとで、本作は「穏やか」標準の 0.26 (BRASS は 0.34)。
+   - フレーズ強弱: BRASS は4コード固定の CURVE [0.82, 1.02, 1.15, 0.90] だが、
+     本作は3〜8コードの進行があるため、位置補間 (0.82 → 72%地点で 1.15 → 0.90)
+     で一般化した。緊張 ×1.22 / 解決 ×0.85 は、BRASS の位置固定ではなく
+     D 機能のコードとその直後のコードに当てる。
+   - BRASS に無い要素 (ピチカート低音パルス、内声アルペジオ、駆け上がり、
+     上声ディレイ) はテンプレート文書の標準値で補った。ディレイは上声のみ・
+     wet 0.09 と薄く保ち、和音の輪郭がぼやけないようにした。
+   - BRASS のティア (成長で厚くなる) は持ち込まない。代わりに A/B トグル
+     (音の厚み: あり/なし) で聴き比べられる。「なし」は従来の鳴らし方
+     (scheduleChord、バス・残響を通さない) に戻る。
+   - 効果音 (nono-sfx) は従来どおり残響の対象外 (直結のまま)。 */
+const ARR = {
+  busGain: 0.88,       /* 和音バスのゲイン (穏やか標準) */
+  reverbSend: 0.26,    /* リバーブ送り量 (穏やか標準。BRASS は 0.34) */
+  reverbReturn: 0.5,   /* リバーブのリターン (BRASS getVerb 方式) */
+  reverbSec: 2.4,      /* 生成インパルスの長さ (秒) */
+  delayFb: 0.22,       /* 上声ディレイのフィードバック (穏やか標準) */
+  delayWet: 0.09,      /* 上声ディレイの wet (穏やか標準) */
+  shadowBase: 0.05,    /* オクターブシャドウのゲイン (穏やか標準。BRASS と同じく ×カーブ) */
+  pizzMax: 0.34,       /* ピチカート低音の減衰上限 (秒) */
+  tensionMul: 1.22,    /* D 機能のコードでの内声の倍率 */
+  resolveMul: 0.85     /* D の直後 (解決) での内声の倍率 */
+};
+let chordBus = null, masterIn = null, verbNode = null, delaySend = null, delayNode = null;
+/* 和音バス (ゲイン 0.88) → master を AudioContext 生成時に1回だけ構築する */
+function buildAudioGraph(){
+  if(chordBus || !audioCtx) return;
+  const ctx = audioCtx;
+  masterIn = ctx.createGain(); masterIn.gain.value = 1.0;
+  masterIn.connect(ctx.destination);
+  chordBus = ctx.createGain(); chordBus.gain.value = ARR.busGain;
+  chordBus.connect(masterIn);
+  /* リバーブ: BRASS の getVerb 方式 (インパルス 2.4秒、減衰 pow(1-t, 2.6)、リターン 0.5) */
+  const len = Math.floor(ctx.sampleRate * ARR.reverbSec);
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for(let ch = 0; ch < 2; ch++){
+    const d = buf.getChannelData(ch);
+    for(let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+  }
+  verbNode = ctx.createConvolver(); verbNode.buffer = buf;
+  const ret = ctx.createGain(); ret.gain.value = ARR.reverbReturn;
+  verbNode.connect(ret); ret.connect(masterIn);
+  /* 上声 (トップノート+シャドウ) 専用のフィードバック・ディレイ。
+     時間は1拍 (現在の BPM から算出)、FB 0.22、wet 0.09 と薄く保つ。 */
+  delaySend = ctx.createGain(); delaySend.gain.value = 1.0;
+  delayNode = ctx.createDelay(2.0); delayNode.delayTime.value = 60 / state.bpm;
+  const fb = ctx.createGain(); fb.gain.value = ARR.delayFb;
+  const dwet = ctx.createGain(); dwet.gain.value = ARR.delayWet;
+  delaySend.connect(delayNode); delayNode.connect(fb); fb.connect(delayNode);
+  delayNode.connect(dwet); dwet.connect(masterIn);
+}
+/* 1音の作り: BRASS ORBIT '64 の makeVoice 方式。
+   sawtooth 0.46 + triangle 0.40 + sine (2倍音) 0.15 の3オシレータ重ね、
+   音ごとに小さなデチューン (±6セント、BRASS の中間ティア相当)、
+   ローパス (Q 1.1、低音系は 820Hz、その他は 1500Hz) を通す。
+   BRASS では持続音の声部だが、本作では開始・終了と包絡 (pad=持続 /
+   それ以外=減衰) を持つ単発の声部として転用する。
+   リバーブ送り (0.26) は全声部、上声 (top/shadow) はディレイへも送る。 */
+function playToneRich(freq, when, dur, peak, layer){
+  const ctx = audioCtx;
+  const out = ctx.createGain();
+  out.connect(chordBus);
+  const wet = ctx.createGain(); wet.gain.value = ARR.reverbSend;
+  out.connect(wet); wet.connect(verbNode);
+  if(layer === "top" || layer === "shadow") out.connect(delaySend);
+  const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.Q.value = 1.1;
+  f.frequency.value = (layer === "bass" || layer === "runup") ? 820 : 1500;
+  f.connect(out);
+  const det = (Math.random() * 2 - 1) * 6;
+  const g = out.gain;
+  if(layer === "pad" || layer === "top" || layer === "shadow"){
+    g.setValueAtTime(0.0001, when);
+    g.exponentialRampToValueAtTime(peak, when + 0.05);
+    g.setValueAtTime(peak, Math.max(when + 0.06, when + dur));
+    g.exponentialRampToValueAtTime(0.0001, when + dur + 0.15);
+  }else{
+    g.setValueAtTime(0.0001, when);
+    g.exponentialRampToValueAtTime(peak, when + 0.02);
+    g.exponentialRampToValueAtTime(0.0001, when + dur);
+  }
+  const stopAt = when + dur + 0.25;
+  [["sawtooth", 1, 0.46], ["triangle", 1, 0.40], ["sine", 2, 0.15]].forEach(([ty, m, gv]) => {
+    const o = ctx.createOscillator(); o.type = ty; o.frequency.value = freq * m; o.detune.value = det;
+    const og = ctx.createGain(); og.gain.value = gv;
+    o.connect(og); og.connect(f);
+    o.start(when); o.stop(stopAt);
+  });
+}
+/* フレーズ強弱カーブ: 0.82 → (72%地点で最大) 1.15 → 0.90 を位置で補間する */
+function phraseCurve(pos){
+  if(pos <= 0) return 0.82;
+  if(pos >= 1) return 0.90;
+  if(pos < 0.72) return 0.82 + (1.15 - 0.82) * (pos / 0.72);
+  return 1.15 + (0.90 - 1.15) * ((pos - 0.72) / 0.28);
+}
+/* 編曲イベント列 (純粋関数: 監査スクリプトからも呼べるよう Web Audio に触れない)。
+   1コード分の声部イベント {offB (拍), midi, durS (秒), peak, layer} を返す。 */
+function arrangeChord(symbol, func, prevFunc, index, total, bpm, firstSymbol){
+  const p = parseSymbol(symbol);
+  if(!p) return [];
+  const root = rootMidi(symbol);
+  const ivs = chordIntervals(p.suffix);
+  const spb = 60 / bpm;
+  const chordSec = spb * 2; /* 1コード = 2拍 (BEATS_PER_CHORD と同じ値。監査用に単体で呼べるようここでは直接書く) */
+  const pos = total > 1 ? index / (total - 1) : 0;
+  const curve = phraseCurve(pos);
+  let inner = curve;
+  if(func === "D") inner *= ARR.tensionMul;
+  if(prevFunc === "D") inner *= ARR.resolveMul;
+  const ev = [];
+  /* 低音: ピチカート包絡のパルス (1拍目=根音・強、2拍目=根音または5度・弱) */
+  const pizz = Math.min(ARR.pizzMax, spb * 0.9);
+  ev.push({ offB: 0, midi: root - 12, durS: pizz, peak: 0.22 * curve, layer: "bass" });
+  ev.push({ offB: 1, midi: (index % 2 === 0 ? root - 12 + 7 : root - 12), durS: pizz, peak: 0.13 * curve, layer: "bass" });
+  /* 内声パッド: コードトーン全音を持続 (継ぎ目で切れないよう少し重ねる) */
+  ivs.forEach(iv => ev.push({ offB: 0, midi: root + iv, durS: chordSec + 0.10, peak: 0.055 * inner, layer: "pad" }));
+  /* 内声アルペジオ: 8分音符で 根音→5度→3度→5度 (動きの補助に留める) */
+  const third = ivs[1];
+  const fifth = ivs.indexOf(7) >= 0 ? 7 : ivs[ivs.length - 1];
+  [0, fifth, third, fifth].forEach((iv, k) =>
+    ev.push({ offB: k * 0.5, midi: root + iv, durS: spb * 0.5 * 0.95, peak: 0.04 * inner, layer: "arp" }));
+  /* 上声: トップノート + オクターブ上のシャドウ声部 */
+  const top = root + ivs[ivs.length - 1];
+  ev.push({ offB: 0, midi: top, durS: chordSec + 0.10, peak: 0.09 * curve, layer: "top" });
+  ev.push({ offB: 0, midi: top + 12, durS: chordSec + 0.10, peak: ARR.shadowBase * curve, layer: "shadow" });
+  /* 山への駆け上がり: 最終コードの後半 (2拍目の裏から)、次のループ頭へ向かう
+     8分音符3音 (根音→5度→オクターブ根音、ピチカート、控えめ) */
+  if(index === total - 1 && firstSymbol){
+    const fr = rootMidi(firstSymbol);
+    const endCurve = phraseCurve(1);
+    [0, 7, 12].forEach((iv, k) =>
+      ev.push({ offB: 1.5 + k * 0.5, midi: fr + iv, durS: pizz, peak: 0.10 * endCurve, layer: "runup" }));
+  }
+  return ev;
+}
+function scheduleChordRich(symbol, when, bpm, info){
+  if(!chordBus) buildAudioGraph();
+  if(delayNode) delayNode.delayTime.setValueAtTime(60 / bpm, when);
+  const spb = 60 / bpm;
+  arrangeChord(symbol, info.func, info.prevFunc, info.index, info.total, bpm, info.firstSymbol)
+    .forEach(e => playToneRich(midiToFreq(e.midi), when + e.offB * spb, e.durS, e.peak, e.layer));
+}
+/* 進行再生の振り分け: 厚みあり=編曲版、なし=従来の scheduleChord */
+function playProgressionChord(chords, i, when, spcSec, bpm, wrapPrev){
+  const c = chords[i];
+  if(state.thick){
+    scheduleChordRich(c.symbol, when, bpm, {
+      func: c.func,
+      prevFunc: i > 0 ? chords[i - 1].func : (wrapPrev && chords.length > 1 ? chords[chords.length - 1].func : null),
+      index: i, total: chords.length, firstSymbol: chords[0].symbol
+    });
+  }else{
+    scheduleChord(c.symbol, when, Math.min(spcSec * 0.95, 1.6));
+  }
 }
 
 /* ================= ループ再生 (lookahead スケジューラ) ================= */
@@ -570,7 +745,7 @@ function scheduler(){
   while(nextNoteTime < audioCtx.currentTime + 0.12){
     const idx = currentIndex;
     const sym = chords[idx].symbol;
-    scheduleChord(sym, nextNoteTime, Math.min(secondsPerChord() * 0.95, 1.6));
+    playProgressionChord(chords, idx, nextNoteTime, secondsPerChord(), state.bpm, true);
     const delayMs = Math.max(0, (nextNoteTime - audioCtx.currentTime) * 1000);
     setTimeout(() => highlight(idx), delayMs);
     nextNoteTime += secondsPerChord();
@@ -607,6 +782,7 @@ function renderAll(){
   document.getElementById("bpmRange").value = state.bpm;
   document.getElementById("bpmVal").textContent = state.bpm;
   document.getElementById("keySelect").value = state.key;
+  document.getElementById("btnThick").textContent = state.thick ? "音の厚み：あり" : "音の厚み：なし";
 }
 function renderProgList(){
   const wrap = document.getElementById("progList");
@@ -667,7 +843,13 @@ function renderBlocks(){
     b.textContent = c.symbol;
     b.addEventListener("click", () => {
       if(!ensureAudio()) return;
-      scheduleChord(c.symbol, audioCtx.currentTime, 1.4);
+      if(state.thick){
+        scheduleChordRich(c.symbol, audioCtx.currentTime, state.bpm, {
+          func: c.func, prevFunc: i > 0 ? chords[i - 1].func : null,
+          index: i, total: chords.length, firstSymbol: chords[0].symbol });
+      }else{
+        scheduleChord(c.symbol, audioCtx.currentTime, 1.4);
+      }
       highlight(i);
       setStatus(c.symbol + "（" + c.degree + "／" + c.func + "）を鳴らしました。");
     });
@@ -839,7 +1021,7 @@ function playQuizOnce(){
   chords.forEach((c, i) => {
     const when = start + i * spc;
     const muted = quiz.type === "fill" && i === quiz.blankIndex; /* 穴埋め位置は無音 */
-    if(!muted) scheduleChord(c.symbol, when, Math.min(spc * 0.95, 1.6));
+    if(!muted) playProgressionChord(chords, i, when, spc, QUIZ_BPM, false);
     const delayMs = Math.max(0, (when - audioCtx.currentTime) * 1000);
     quizTimers.push(setTimeout(() => quizHighlight(i), delayMs));
   });
@@ -984,9 +1166,10 @@ function enterLab(resume){
   const saved = loadSave();
   if(resume && saved){
     state = { progressionId: saved.progressionId || "prog_oudou",
-              bpm: saved.bpm || 92, key: saved.key || "C" };
+              bpm: saved.bpm || 92, key: saved.key || "C",
+              thick: saved.thick !== false };
   } else {
-    state = { progressionId: "prog_oudou", bpm: 92, key: "C" };
+    state = { progressionId: "prog_oudou", bpm: 92, key: "C", thick: true };
     persist();
   }
   document.getElementById("titleScreen").classList.add("hidden");
@@ -1037,6 +1220,12 @@ document.getElementById("keySelect").addEventListener("change", (e) => {
 document.getElementById("btnQuiz").addEventListener("click", () => {
   ensureAudio();
   enterQuiz();
+});
+document.getElementById("btnThick").addEventListener("click", () => {
+  ensureAudio();
+  state.thick = !state.thick;
+  persist(); renderAll();
+  setStatus(state.thick ? "音の厚みを「あり」にしました。" : "音の厚みを「なし」にしました。");
 });
 
 buildPiano();
